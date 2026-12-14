@@ -1,0 +1,867 @@
+[gml_api]
+module GMSDLGamepad;
+
+// GMSDLGamepad: SDL 3's controller support for GameMaker. What GameMaker's own gamepad_* functions don't have: gyro and
+// accelerometer, gyro aiming, touchpads, DualSense trigger effects, trigger rumble, light bar and player lights, battery,
+// paddles, Joy-Con pairs, the right button names for each controller, remapping, player slots, force feedback wheels.
+//
+// Flow: sdl_gamepad_init(options, callback) once -> sdl_gamepad_update() once at the start of every step -> read the
+// controllers. Connections and other news come through the callback. sdl_gamepad_shutdown() runs by itself at the end.
+//
+// A controller ("pad") is a number above 0 that is never used twice: after unplugging and plugging in again it is another
+// one. A player keeps the SLOT (0, 1, 2...), also after the batteries were changed: sdl_gamepad_in_slot(0).
+//
+// Read a controller either with these functions or with GameMaker's gamepad_*, not both: see README.md, "Double input".
+//
+// Functions that change something return a SdlGamepadError (Ok = 0). Reading from a pad that is gone gives 0, false or "".
+// sdl_gamepad_last_error() explains the last failure.
+
+[global, bind = typed_gml]
+enum SdlGamepadError : int32
+{
+    Ok = 0,
+    NotInitialized = -1,     // sdl_gamepad_init first
+    InvalidPad = -2,         // no such controller (any more)
+    InvalidArgument = -3,
+    Unsupported = -4,        // this controller, or this platform, can't do it
+    Busy = -5,               // the same thing is already running (calibration, waiting for a button)
+    Failed = -6,             // sdl_gamepad_last_error has SDL's words
+    Cancelled = -7,
+    TimedOut = -8,
+    Disconnected = -9,       // the controller went away before it was done
+    Moving = -10             // calibration: the controller was not lying still
+}
+
+[global, bind = typed_gml]
+enum SdlGamepadEventType : int32
+{
+    Connected = 0,           // pad is new; slot is the player's, -1 = none free
+    Disconnected = 1,        // pad doesn't exist any more; slot is the one it had
+    Remapped = 2,            // another mapping is in use
+    Battery = 3,             // value = percent (-1 = unknown), power = SdlGamepadPower
+    SlotChanged = 4          // value = the slot before
+}
+
+// The kind of controller, for pictures and texts
+[global, bind = typed_gml]
+enum SdlGamepadType : int32
+{
+    Unknown = 0,
+    Standard = 1,            // like an Xbox controller, of no known make
+    Xbox360 = 2,
+    XboxOne = 3,             // also Xbox Series
+    PS3 = 4,
+    PS4 = 5,
+    PS5 = 6,
+    SwitchPro = 7,
+    JoyConLeft = 8,
+    JoyConRight = 9,
+    JoyConPair = 10,
+    GameCube = 11,
+    Steam = 12               // Steam Controller, Steam Deck
+}
+
+// By place, not by letter: South is the lower of the four, A on Xbox, Cross on PlayStation, B on Switch
+[global, bind = typed_gml]
+enum SdlGamepadButton : int32
+{
+    South = 0,
+    East = 1,
+    West = 2,
+    North = 3,
+    Back = 4,                // View, Share, Create, Minus
+    Guide = 5,               // Xbox, PS, Home
+    Start = 6,               // Menu, Options, Plus
+    LeftStick = 7,
+    RightStick = 8,
+    LeftShoulder = 9,
+    RightShoulder = 10,
+    DpadUp = 11,
+    DpadDown = 12,
+    DpadLeft = 13,
+    DpadRight = 14,
+    Misc1 = 15,              // Xbox Series share, DualSense microphone, Switch capture
+    RightPaddle1 = 16,       // Elite P1, DualSense Edge RB, right Joy-Con SR
+    LeftPaddle1 = 17,        // Elite P3, DualSense Edge LB, left Joy-Con SL
+    RightPaddle2 = 18,       // Elite P2, DualSense Edge right Fn, right Joy-Con SL
+    LeftPaddle2 = 19,        // Elite P4, DualSense Edge left Fn, left Joy-Con SR
+    Touchpad = 20,           // pressing the touchpad
+    Misc2 = 21,
+    Misc3 = 22,              // GameCube: left trigger pressed all the way
+    Misc4 = 23,              // GameCube: right trigger pressed all the way
+    Misc5 = 24,
+    Misc6 = 25,
+    LeftTrigger = 26,        // the trigger as a button: past the point set with sdl_gamepad_set_trigger_point
+    RightTrigger = 27
+}
+
+[global, bind = typed_gml]
+enum SdlGamepadAxis : int32
+{
+    LeftX = 0,               // -1 left, 1 right
+    LeftY = 1,               // -1 up, 1 down
+    RightX = 2,
+    RightY = 3,
+    LeftTrigger = 4,         // 0 to 1
+    RightTrigger = 5
+}
+
+[global, bind = typed_gml]
+enum SdlGamepadSide : int32
+{
+    Left = 0,
+    Right = 1,
+    Both = 2
+}
+
+[global, bind = typed_gml]
+enum SdlGamepadConnection : int32
+{
+    Unknown = 0,
+    Wired = 1,
+    Wireless = 2
+}
+
+[global, bind = typed_gml]
+enum SdlGamepadPower : int32
+{
+    Unknown = 0,
+    OnBattery = 1,
+    NoBattery = 2,           // wired, or it has none
+    Charging = 3,
+    Charged = 4
+}
+
+// SdlGamepadInfo.capabilities, sdl_gamepad_can: what this controller has, here
+[global, bind = typed_gml]
+enum SdlGamepadCapability : int32
+{
+    Rumble = 1,
+    TriggerRumble = 2,
+    ColorLight = 4,          // a light of any colour (light bar)
+    MonoLight = 8,           // a light that only gets brighter and darker
+    PlayerLight = 16,        // shows the player's number
+    Gyro = 32,
+    Accelerometer = 64,
+    Touchpad = 128,
+    TriggerEffects = 256,    // DualSense
+    ForceFeedback = 512      // the sdl_gamepad_force_* functions: wheels, some joysticks
+}
+
+// Which gyro: controllers have one, a pair of Joy-Cons has two
+[global, bind = typed_gml]
+enum SdlGamepadMotion : int32
+{
+    Main = 0,                // the only one; of a Joy-Con pair the right one
+    LeftJoyCon = 1,
+    RightJoyCon = 2
+}
+
+// SdlGamepadAimSettings.space: how a turn of the controller becomes left and right
+[global, bind = typed_gml]
+enum SdlGamepadAimSpace : int32
+{
+    Player = 0,              // turning or leaning both work, however the controller is held. Best for most players
+    Yaw = 1,                 // only turning it like a steering column
+    Roll = 2,                // only leaning it like a wheel
+    World = 3                // around the real upright, exactly
+}
+
+// sdl_gamepad_force_create
+[global, bind = typed_gml]
+enum SdlGamepadForce : int32
+{
+    Constant = 0,            // pushes with `strength` towards `direction`
+    Sine = 1,                // shakes
+    Triangle = 2,
+    SawtoothUp = 3,
+    SawtoothDown = 4,
+    Spring = 5,              // pulls back to the middle
+    Damper = 6,              // brakes fast movement
+    Inertia = 7,
+    Friction = 8,
+    Ramp = 9                 // from `strength` to `end_strength`
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Structs
+// ---------------------------------------------------------------------------------------------------------------------
+
+// sdl_gamepad_init. Leave out what you don't need
+[global]
+class `[[SdlGamepadOptions]]` prototype Object
+{
+    // Most players. New controllers get the lowest free slot. Default 8, at most 16
+    [field, type_hint = `int32?`]
+    property slots : gmval { get; set; }
+    // false: new controllers get no slot until sdl_gamepad_set_slot ("press a button to join"). Default true
+    [field, type_hint = `bool?`]
+    property auto_slots : gmval { get; set; }
+    // Two Joy-Cons are one controller (default true), or two small ones
+    [field, type_hint = `bool?`]
+    property joycon_pairs : gmval { get; set; }
+    // A single Joy-Con is held upright (true) or sideways (default false)
+    [field, type_hint = `bool?`]
+    property joycon_upright : gmval { get; set; }
+    // Gyro and accelerometer on for every new controller that has them. Default true; costs a little battery
+    [field, type_hint = `bool?`]
+    property sensors : gmval { get; set; }
+    // The controller's player light shows the slot. Default true
+    [field, type_hint = `bool?`]
+    property player_lights : gmval { get; set; }
+    // false: don't talk to controllers directly, only through the system. PlayStation and Switch controllers then lose
+    // gyro, lights, trigger effects and touchpad. Default true
+    [field, type_hint = `bool?`]
+    property direct : gmval { get; set; }
+    // Phones held in a controller grip, and handheld PCs: use the device's own gyro when the controller has none. Default false
+    [field, type_hint = `bool?`]
+    property device_gyro : gmval { get; set; }
+    // Android: GameMaker's gamepad_* functions, and its back key, no longer get what controllers send. Default true
+    [field, type_hint = `bool?`]
+    property exclusive : gmval { get; set; }
+    // Android: also open PlayStation, Switch and Xbox controllers on a USB cable directly; the system asks the player. Default false
+    [field, type_hint = `bool?`]
+    property android_usb : gmval { get; set; }
+}
+
+[global]
+class `[[SdlGamepadEvent]]` prototype Object
+{
+    [field, type_hint = `SdlGamepadEventType`]
+    property type : gmval { get; set; }
+    [field] property pad : real { get; set; }
+    [field] property slot : int32 { get; set; }
+    [field] property value : int32 { get; set; }
+    [field] property power : int32 { get; set; }
+    [field] property name : string { get; set; }
+}
+
+[global]
+class `[[SdlGamepadInfo]]` prototype Object
+{
+    [field] property pad : real { get; set; }
+    [field] property slot : int32 { get; set; }             // -1 = none
+    [field] property name : string { get; set; }
+    [field] property type : int32 { get; set; }             // SdlGamepadType
+    // false: SDL has no mapping for it, only the sdl_gamepad_raw_* functions work. Wheels, unknown makes. See sdl_gamepad_bind
+    [field] property mapped : bool { get; set; }
+    [field] property vendor : int32 { get; set; }           // USB numbers
+    [field] property product : int32 { get; set; }
+    [field] property version : int32 { get; set; }
+    [field] property firmware : int32 { get; set; }
+    [field] property guid : string { get; set; }            // the same for all controllers of this model; mappings go by it
+    [field] property serial : string { get; set; }          // "" when the system doesn't tell
+    [field] property path : string { get; set; }
+    [field] property connection : int32 { get; set; }       // SdlGamepadConnection
+    [field] property steam : bool { get; set; }             // it is Steam Input's, not the real one
+    [field] property virtual_pad : bool { get; set; }       // sdl_gamepad_virtual_create
+    [field] property capabilities : int32 { get; set; }     // SdlGamepadCapability, added up
+    [field] property buttons : int32 { get; set; }          // one bit for each SdlGamepadButton it has
+    [field] property axes : int32 { get; set; }             // one bit for each SdlGamepadAxis it has
+    [field] property touchpads : int32 { get; set; }
+    [field] property touch_fingers : int32 { get; set; }    // at the same time, on the first touchpad
+    [field] property gyro_rate : real { get; set; }         // times per second, 0 = unknown
+    [field] property battery : int32 { get; set; }          // percent, -1 = unknown
+    [field] property power : int32 { get; set; }            // SdlGamepadPower
+}
+
+// Everything that changes, in one call: on Android that is much cheaper than many single ones
+[global]
+class `[[SdlGamepadState]]` prototype Object
+{
+    [field] property buttons : int32 { get; set; }          // bits: buttons & (1 << SdlGamepadButton.South)
+    [field] property pressed : int32 { get; set; }          // since the update before, also very short presses
+    [field] property released : int32 { get; set; }
+    [field] property left_x : real { get; set; }            // with the dead zone taken off
+    [field] property left_y : real { get; set; }
+    [field] property right_x : real { get; set; }
+    [field] property right_y : real { get; set; }
+    [field] property left_trigger : real { get; set; }
+    [field] property right_trigger : real { get; set; }
+}
+
+[global]
+class `[[SdlGamepadTouch]]` prototype Object
+{
+    [field] property down : bool { get; set; }
+    [field] property x : real { get; set; }                 // 0 left to 1 right
+    [field] property y : real { get; set; }                 // 0 top to 1 bottom
+    [field] property pressure : real { get; set; }          // 0 to 1
+    [field] property dx : real { get; set; }                // moved since the update before
+    [field] property dy : real { get; set; }
+}
+
+// Controller flat on a table, buttons up: x to the right, y up, z towards the player
+[global]
+class `[[SdlGamepadMotionState]]` prototype Object
+{
+    [field] property gyro_x : real { get; set; }            // degrees per second, calibrated. + = the far edge goes up
+    [field] property gyro_y : real { get; set; }            // + = turns left
+    [field] property gyro_z : real { get; set; }            // + = leans left
+    [field] property accel_x : real { get; set; }           // metres per second squared, with gravity: lying still y is 9.8
+    [field] property accel_y : real { get; set; }
+    [field] property accel_z : real { get; set; }
+    [field] property gravity_x : real { get; set; }         // where up is, seen from the controller. Length 1
+    [field] property gravity_y : real { get; set; }
+    [field] property gravity_z : real { get; set; }
+    [field] property pitch : real { get; set; }             // how it is held, in degrees: + = far edge up
+    [field] property yaw : real { get; set; }               // + = left of where sdl_gamepad_motion_reset was called; drifts slowly
+    [field] property roll : real { get; set; }              // + = leans left
+    [field] property qw : real { get; set; }                // the same as a quaternion
+    [field] property qx : real { get; set; }
+    [field] property qy : real { get; set; }
+    [field] property qz : real { get; set; }
+    [field] property turned_x : real { get; set; }          // degrees since the update before, every reading of the gyro counted
+    [field] property turned_y : real { get; set; }
+    [field] property turned_z : real { get; set; }
+    [field] property samples : int32 { get; set; }          // gyro readings since the update before
+    [field] property still : bool { get; set; }             // it lies still
+    [field] property calibrated : bool { get; set; }
+}
+
+// sdl_gamepad_aim_set. Leave out what you don't need
+[global]
+class `[[SdlGamepadAimSettings]]` prototype Object
+{
+    // Default Player
+    [field, type_hint = `SdlGamepadAimSpace?`]
+    property space : gmval { get; set; }
+    // Default Main
+    [field, type_hint = `SdlGamepadMotion?`]
+    property source : gmval { get; set; }
+    // Degrees the view turns for one degree of the controller. Default 3
+    [field, type_hint = `real?`]
+    property sensitivity : gmval { get; set; }
+    // Up and down, as a part of `sensitivity`. Default 1
+    [field, type_hint = `real?`]
+    property vertical : gmval { get; set; }
+    // Acceleration: above fast_speed degrees per second, fast_sensitivity holds; below slow_speed, sensitivity; between, a mix.
+    // Default: the same as sensitivity, so none
+    [field, type_hint = `real?`]
+    property fast_sensitivity : gmval { get; set; }
+    // Default 5
+    [field, type_hint = `real?`]
+    property slow_speed : gmval { get; set; }
+    // Default 75
+    [field, type_hint = `real?`]
+    property fast_speed : gmval { get; set; }
+    // Below this speed, in degrees per second, movement fades out, for shaky hands. Default 0
+    [field, type_hint = `real?`]
+    property tighten : gmval { get; set; }
+    // Below this speed, movement is an average of the last `smooth_time` seconds. Defaults 0 and 0.125
+    [field, type_hint = `real?`]
+    property smooth : gmval { get; set; }
+    [field, type_hint = `real?`]
+    property smooth_time : gmval { get; set; }
+    [field, type_hint = `bool?`]
+    property invert_x : gmval { get; set; }
+    [field, type_hint = `bool?`]
+    property invert_y : gmval { get; set; }
+}
+
+[global]
+class `[[SdlGamepadAim]]` prototype Object
+{
+    [field] property x : real { get; set; }                 // degrees in this step: + = look right
+    [field] property y : real { get; set; }                 // + = look down, like y in a room
+}
+
+// Result of sdl_gamepad_calibrate. Save offset_* and give them to sdl_gamepad_set_gyro_offset next time
+[global]
+class `[[SdlGamepadCalibration]]` prototype Object
+{
+    [field] property success : bool { get; set; }
+    [field] property error : int32 { get; set; }            // SdlGamepadError: Moving, Disconnected, Cancelled...
+    [field] property message : string { get; set; }
+    [field] property pad : real { get; set; }
+    [field] property offset_x : real { get; set; }          // what the gyro says while nothing moves, in degrees per second
+    [field] property offset_y : real { get; set; }
+    [field] property offset_z : real { get; set; }
+    [field] property noise : real { get; set; }             // how much it wavers
+    [field] property samples : int32 { get; set; }
+}
+
+// Result of sdl_gamepad_capture: what the player pressed
+[global]
+class `[[SdlGamepadCapture]]` prototype Object
+{
+    [field] property success : bool { get; set; }
+    [field] property error : int32 { get; set; }            // SdlGamepadError: TimedOut, Cancelled, Disconnected
+    [field] property message : string { get; set; }
+    [field] property pad : real { get; set; }
+    [field] property source : string { get; set; }          // for a button or one direction: "b3", "h0.1", "+a2"
+    [field] property axis : string { get; set; }            // for a whole axis, its + side the way it was moved: "a2", "a2~", else ""
+}
+
+// sdl_gamepad_force_create, sdl_gamepad_force_update. Leave out what you don't need
+[global]
+class `[[SdlGamepadForceSettings]]` prototype Object
+{
+    // -1 to 1. Default 1
+    [field, type_hint = `real?`]
+    property strength : gmval { get; set; }
+    // Ramp. Default 0
+    [field, type_hint = `real?`]
+    property end_strength : gmval { get; set; }
+    // GameMaker degrees, where it pushes to: 0 right, 90 up. Default 0
+    [field, type_hint = `real?`]
+    property direction : gmval { get; set; }
+    // Seconds, 0 = until stopped. Default 1
+    [field, type_hint = `real?`]
+    property length : gmval { get; set; }
+    // Sine and the like: seconds of one wave. Default 0.1
+    [field, type_hint = `real?`]
+    property period : gmval { get; set; }
+    // Seconds. Default 0
+    [field, type_hint = `real?`]
+    property fade_in : gmval { get; set; }
+    [field, type_hint = `real?`]
+    property fade_out : gmval { get; set; }
+    // Spring and the like: -1 to 1. Default 0
+    [field, type_hint = `real?`]
+    property center : gmval { get; set; }
+    // Around the center nothing happens: 0 to 1. Default 0
+    [field, type_hint = `real?`]
+    property dead : gmval { get; set; }
+}
+
+// sdl_gamepad_virtual_create. Leave out what you don't need
+[global]
+class `[[SdlGamepadVirtualOptions]]` prototype Object
+{
+    [field, type_hint = `string?`]
+    property name : gmval { get; set; }
+    // What it looks like. Default Standard
+    [field, type_hint = `SdlGamepadType?`]
+    property type : gmval { get; set; }
+    // Default: as the type has it
+    [field, type_hint = `bool?`]
+    property sensors : gmval { get; set; }
+    [field, type_hint = `bool?`]
+    property touchpad : gmval { get; set; }
+    // true: an unknown joystick without a mapping, with 8 axes, 32 buttons and 1 hat. Default false
+    [field, type_hint = `bool?`]
+    property unmapped : gmval { get; set; }
+}
+
+// What the game sent to a virtual controller
+[global]
+class `[[SdlGamepadVirtualOutput]]` prototype Object
+{
+    [field] property rumble_low : real { get; set; }        // 0 to 1
+    [field] property rumble_high : real { get; set; }
+    [field] property rumble_left : real { get; set; }       // triggers
+    [field] property rumble_right : real { get; set; }
+    [field] property color : int32 { get; set; }            // GameMaker colour, -1 = never set
+    [field] property player : int32 { get; set; }           // -1 = never set
+    [field] property sensors : bool { get; set; }
+    [field] property effects : int32 { get; set; }          // packets so far
+    [field] property effect : string { get; set; }          // the last one, in hexadecimal
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Start and end
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+function sdl_gamepad_get_version() : string;
+
+// "3.4.22", the SDL inside
+[global, bind = typed_gml]
+function sdl_gamepad_get_sdl_version() : string;
+
+// Looks for controllers from now on. callback(SdlGamepadEvent), or undefined. Those that are there already are reported too,
+// once the first sdl_gamepad_update has found them. Calling it again changes the options and the callback and keeps the pads
+[global, bind = typed_gml]
+function sdl_gamepad_init([type_hint = `SdlGamepadOptions?`] options : gmval, [type_hint = `func?`] callback : gmval) : int32;
+
+[global, bind = typed_gml]
+function sdl_gamepad_is_ready() : bool;
+
+// Stops everything: rumble, trigger effects and lights go back to normal. Runs by itself when the game ends
+[global, finish_fn, bind = typed_gml]
+function sdl_gamepad_shutdown() : unit;
+
+// Once at the start of every step (Begin Step of one object). Returns how many controllers there are
+[global, bind = typed_gml]
+function sdl_gamepad_update() : int32;
+
+// Why the last call failed, "" if it worked
+[global, bind = typed_gml]
+function sdl_gamepad_last_error() : string;
+
+// Any of SDL's hints, for what has no function here: see SDL_hints.h. Most work only before sdl_gamepad_init
+[global, bind = typed_gml]
+function sdl_gamepad_set_hint(name : string, value : string) : int32;
+
+// Android: whether GameMaker's own gamepad_* functions get nothing while this extension runs (SdlGamepadOptions.exclusive)
+[global, bind = typed_gml]
+function sdl_gamepad_set_exclusive(exclusive : bool) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Controllers and slots
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+function sdl_gamepad_count() : int32;
+
+// The pad at a place in the list, 0 to sdl_gamepad_count() - 1, oldest first. 0 = none
+[global, bind = typed_gml]
+function sdl_gamepad_at(index : int32) : real;
+
+[global, bind = typed_gml, type_hint = `SdlGamepadInfo?`]
+function sdl_gamepad_get_info(pad : real) : gmval;
+
+[global, bind = typed_gml]
+function sdl_gamepad_is_connected(pad : real) : bool;
+
+[global, bind = typed_gml]
+function sdl_gamepad_get_name(pad : real) : string;
+
+// SdlGamepadType
+[global, bind = typed_gml]
+function sdl_gamepad_get_type(pad : real) : int32;
+
+// Whether it has all of these: sdl_gamepad_can(pad, SdlGamepadCapability.Gyro)
+[global, bind = typed_gml]
+function sdl_gamepad_can(pad : real, capability : int32) : bool;
+
+// Percent, -1 = unknown
+[global, bind = typed_gml]
+function sdl_gamepad_get_battery(pad : real) : int32;
+
+// SdlGamepadPower
+[global, bind = typed_gml]
+function sdl_gamepad_get_power(pad : real) : int32;
+
+// The pad of a player, 0 = none
+[global, bind = typed_gml]
+function sdl_gamepad_in_slot(slot : int32) : real;
+
+// -1 = none
+[global, bind = typed_gml]
+function sdl_gamepad_get_slot(pad : real) : int32;
+
+// Gives a player another controller. Two that want the same slot change places. -1 takes the slot away
+[global, bind = typed_gml]
+function sdl_gamepad_set_slot(pad : real, slot : int32) : int32;
+
+// The pad on which this button was pressed just now, 0 = none. -1 = any button. With true only pads without a slot: "press to join"
+[global, bind = typed_gml]
+function sdl_gamepad_find_pressed(button : int32, without_slot : bool) : real;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Buttons, sticks, triggers, touchpad
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml, type_hint = `SdlGamepadState?`]
+function sdl_gamepad_get_state(pad : real) : gmval;
+
+[global, bind = typed_gml]
+function sdl_gamepad_button(pad : real, button : int32) : bool;
+
+// Since the update before. A press shorter than a step counts too
+[global, bind = typed_gml]
+function sdl_gamepad_button_pressed(pad : real, button : int32) : bool;
+
+[global, bind = typed_gml]
+function sdl_gamepad_button_released(pad : real, button : int32) : bool;
+
+// Seconds it has been down, 0 = it isn't
+[global, bind = typed_gml]
+function sdl_gamepad_button_time(pad : real, button : int32) : real;
+
+// -1 to 1, triggers 0 to 1, with the dead zone taken off
+[global, bind = typed_gml]
+function sdl_gamepad_axis(pad : real, axis : int32) : real;
+
+// As the controller sends it
+[global, bind = typed_gml]
+function sdl_gamepad_axis_raw(pad : real, axis : int32) : real;
+
+// Dead zones, 0 to 1: the sticks' is round, and movement starts at 0 right outside it. outer: from there on it counts as all
+// the way. Defaults 0.15, 0.97 and 0.04 for triggers
+[global, bind = typed_gml]
+function sdl_gamepad_set_deadzone(pad : real, stick : real, outer : real, trigger : real) : int32;
+
+// How far a trigger goes before it is SdlGamepadButton.LeftTrigger or RightTrigger, 0 to 1. Default 0.3
+[global, bind = typed_gml]
+function sdl_gamepad_set_trigger_point(pad : real, point : real) : int32;
+
+[global, bind = typed_gml, type_hint = `SdlGamepadTouch?`]
+function sdl_gamepad_get_touch(pad : real, touchpad : int32, finger : int32) : gmval;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Names for the player
+// ---------------------------------------------------------------------------------------------------------------------
+
+// What is written on this button, in English: "A", "Cross", "R2", "ZR", "Create"...
+[global, bind = typed_gml]
+function sdl_gamepad_button_label(pad : real, button : int32) : string;
+
+// Name for a picture: "xbox_a", "ps5_cross", "switch_zr". All of them are listed in docs/GLYPHS.md
+[global, bind = typed_gml]
+function sdl_gamepad_button_glyph(pad : real, button : int32) : string;
+
+[global, bind = typed_gml]
+function sdl_gamepad_axis_label(pad : real, axis : int32) : string;
+
+[global, bind = typed_gml]
+function sdl_gamepad_axis_glyph(pad : real, axis : int32) : string;
+
+// The same for a kind of controller that isn't connected
+[global, bind = typed_gml]
+function sdl_gamepad_type_label(type : int32, button : int32) : string;
+
+[global, bind = typed_gml]
+function sdl_gamepad_type_glyph(type : int32, button : int32) : string;
+
+// "Xbox One", "PlayStation 5", "Joy-Con pair"...
+[global, bind = typed_gml]
+function sdl_gamepad_type_name(type : int32) : string;
+
+// The button that means yes: South, but East on Nintendo's, where A is on the right
+[global, bind = typed_gml]
+function sdl_gamepad_get_confirm_button(pad : real) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Rumble and lights
+// ---------------------------------------------------------------------------------------------------------------------
+
+// low, high = the heavy and the light motor, 0 to 1. seconds: 0 = until something else is said. Replaces the rumble before
+[global, bind = typed_gml]
+function sdl_gamepad_rumble(pad : real, low : real, high : real, seconds : real) : int32;
+
+// In the triggers: Xbox One and Series
+[global, bind = typed_gml]
+function sdl_gamepad_rumble_triggers(pad : real, left : real, right : real, seconds : real) : int32;
+
+[global, bind = typed_gml]
+function sdl_gamepad_rumble_stop(pad : real) : int32;
+
+// GameMaker colour
+[global, bind = typed_gml]
+function sdl_gamepad_set_light(pad : real, color : real) : int32;
+
+// DualSense: the five small lights, one bit each from left to right. -1 = back to the slot's pattern
+[global, bind = typed_gml]
+function sdl_gamepad_set_player_lights(pad : real, lights : int32) : int32;
+
+// DualSense: the light of the microphone button. 0 off, 1 on, 2 breathing
+[global, bind = typed_gml]
+function sdl_gamepad_set_microphone_light(pad : real, mode : int32) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// DualSense triggers. They stay until changed; places are 0 (released) to 9 (pulled), strengths 0 to 8, side = SdlGamepadSide
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+function sdl_gamepad_trigger_off(pad : real, side : int32) : int32;
+
+// Resists from `start` on
+[global, bind = typed_gml]
+function sdl_gamepad_trigger_feedback(pad : real, side : int32, start : int32, strength : int32) : int32;
+
+// Resists more and more (or less and less) between two places
+[global, bind = typed_gml]
+function sdl_gamepad_trigger_slope(pad : real, side : int32, start : int32, finish : int32, start_strength : int32, finish_strength : int32) : int32;
+
+// Like a gun's trigger: resists from `start` (2 to 7) and gives way at `finish` (up to 8)
+[global, bind = typed_gml]
+function sdl_gamepad_trigger_weapon(pad : real, side : int32, start : int32, finish : int32, strength : int32) : int32;
+
+// Shakes from `start` on, `frequency` times per second, 1 to 255
+[global, bind = typed_gml]
+function sdl_gamepad_trigger_vibration(pad : real, side : int32, start : int32, strength : int32, frequency : int32) : int32;
+
+// Resists differently at each of the ten places: an array of ten strengths
+[global, bind = typed_gml]
+function sdl_gamepad_trigger_positions(pad : real, side : int32, [type_hint = `real[]`] strengths : gmval) : int32;
+
+// Shakes differently at each of the ten places
+[global, bind = typed_gml]
+function sdl_gamepad_trigger_positions_vibration(pad : real, side : int32, [type_hint = `real[]`] strengths : gmval, frequency : int32) : int32;
+
+// The eleven bytes of an effect as the controller gets them
+[global, bind = typed_gml]
+function sdl_gamepad_trigger_raw(pad : real, side : int32, [type_hint = `real[]`] bytes : gmval) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Motion and gyro aiming
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+function sdl_gamepad_set_sensors(pad : real, on : bool) : int32;
+
+// source = SdlGamepadMotion
+[global, bind = typed_gml, type_hint = `SdlGamepadMotionState?`]
+function sdl_gamepad_get_motion(pad : real, source : int32) : gmval;
+
+// The way the controller points now becomes yaw 0
+[global, bind = typed_gml]
+function sdl_gamepad_motion_reset(pad : real) : int32;
+
+// Gyros say they turn a little when they lie still. This measures it for some seconds, while the controller lies on a table:
+// callback(SdlGamepadCalibration), once
+[global, bind = typed_gml]
+function sdl_gamepad_calibrate(pad : real, seconds : real, [type_hint = func] callback : gmval) : int32;
+
+[global, bind = typed_gml]
+function sdl_gamepad_calibrate_cancel(pad : real) : int32;
+
+// The same without asking, each time the controller lies still for a second. Default on
+[global, bind = typed_gml]
+function sdl_gamepad_set_auto_calibrate(pad : real, on : bool) : int32;
+
+// Degrees per second, from an earlier SdlGamepadCalibration
+[global, bind = typed_gml]
+function sdl_gamepad_set_gyro_offset(pad : real, x : real, y : real, z : real) : int32;
+
+// undefined = the defaults
+[global, bind = typed_gml]
+function sdl_gamepad_aim_set(pad : real, [type_hint = `SdlGamepadAimSettings?`] settings : gmval) : int32;
+
+// How far the view turns in this step (since the update before). Add it to the camera while the player aims
+[global, bind = typed_gml, type_hint = `SdlGamepadAim?`]
+function sdl_gamepad_aim(pad : real) : gmval;
+
+// Flick stick: pushing a stick turns the view to that side within `seconds`, sweeping it on turns the view along. Returns
+// the degrees of this step: + = look right. Call it every step, instead of the stick's normal camera. side: 0 left, 1 right
+[global, bind = typed_gml]
+function sdl_gamepad_flick_stick(pad : real, side : int32, seconds : real) : real;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Mappings: which part of a controller is which button. They go by model, not by player
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Lines as in SDL_GameControllerDB or from sdl_gamepad_export_mappings. Returns how many are new, or a SdlGamepadError.
+// sdl_gamepad_load_mappings in GMSDLGamepad_Tools reads a file
+[global, bind = typed_gml]
+function sdl_gamepad_add_mappings(text : string) : int32;
+
+// "" = it has none
+[global, bind = typed_gml]
+function sdl_gamepad_get_mapping(pad : real) : string;
+
+// "" = back to the normal one
+[global, bind = typed_gml]
+function sdl_gamepad_set_mapping(pad : real, mapping : string) : int32;
+
+// All mappings the game made with sdl_gamepad_set_mapping and sdl_gamepad_bind, one per line: save this text
+[global, bind = typed_gml]
+function sdl_gamepad_export_mappings() : string;
+
+// Waits for the player to press something on a pad, mapped or not: callback(SdlGamepadCapture), once. seconds: 0 = no limit
+[global, bind = typed_gml]
+function sdl_gamepad_capture(pad : real, seconds : real, [type_hint = func] callback : gmval) : int32;
+
+[global, bind = typed_gml]
+function sdl_gamepad_capture_cancel(pad : real) : int32;
+
+// Makes `source` the button or axis `target`, and takes it away from what it was. target: "a" (South), "b" (East), "x" (West),
+// "y" (North), "back", "guide", "start", "leftstick", "rightstick", "leftshoulder", "rightshoulder", "dpup", "dpdown", "dpleft",
+// "dpright", "misc1" to "misc6", "paddle1" to "paddle4", "touchpad", "leftx", "lefty", "rightx", "righty", "lefttrigger",
+// "righttrigger". source: from SdlGamepadCapture, "" = nothing
+[global, bind = typed_gml]
+function sdl_gamepad_bind(pad : real, target : string, source : string) : int32;
+
+// What a target is bound to, "" = nothing
+[global, bind = typed_gml]
+function sdl_gamepad_get_binding(pad : real, target : string) : string;
+
+// "a", "leftshoulder"... for a SdlGamepadButton, as sdl_gamepad_bind wants it
+[global, bind = typed_gml]
+function sdl_gamepad_button_target(button : int32) : string;
+
+[global, bind = typed_gml]
+function sdl_gamepad_axis_target(axis : int32) : string;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The controller as it is, without a mapping: wheels, flight sticks, unknown makes
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+function sdl_gamepad_raw_axis_count(pad : real) : int32;
+
+[global, bind = typed_gml]
+function sdl_gamepad_raw_button_count(pad : real) : int32;
+
+[global, bind = typed_gml]
+function sdl_gamepad_raw_hat_count(pad : real) : int32;
+
+// -1 to 1
+[global, bind = typed_gml]
+function sdl_gamepad_raw_axis(pad : real, axis : int32) : real;
+
+[global, bind = typed_gml]
+function sdl_gamepad_raw_button(pad : real, button : int32) : bool;
+
+// 1 up, 2 right, 4 down, 8 left, added up
+[global, bind = typed_gml]
+function sdl_gamepad_raw_hat(pad : real, hat : int32) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Force feedback: wheels and joysticks with motors (SdlGamepadCapability.ForceFeedback)
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Whether it can do this SdlGamepadForce
+[global, bind = typed_gml]
+function sdl_gamepad_force_can(pad : real, force : int32) : bool;
+
+// Returns an effect, 0 or above, or a SdlGamepadError. Effects end with the controller
+[global, bind = typed_gml]
+function sdl_gamepad_force_create(pad : real, force : int32, [type_hint = `SdlGamepadForceSettings?`] settings : gmval) : int32;
+
+// New settings for an effect, also while it runs
+[global, bind = typed_gml]
+function sdl_gamepad_force_update(pad : real, effect : int32, [type_hint = `SdlGamepadForceSettings?`] settings : gmval) : int32;
+
+// times: 0 = again and again
+[global, bind = typed_gml]
+function sdl_gamepad_force_run(pad : real, effect : int32, times : int32) : int32;
+
+[global, bind = typed_gml]
+function sdl_gamepad_force_stop(pad : real, effect : int32) : int32;
+
+[global, bind = typed_gml]
+function sdl_gamepad_force_destroy(pad : real, effect : int32) : int32;
+
+// Strength of all effects, 0 to 1
+[global, bind = typed_gml]
+function sdl_gamepad_force_set_gain(pad : real, gain : real) : int32;
+
+// How hard the wheel pulls to the middle by itself, 0 to 1
+[global, bind = typed_gml]
+function sdl_gamepad_force_set_center(pad : real, strength : real) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Virtual controllers: for touch controls on the screen, replays, bots, and tests. They behave like real ones
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Returns a pad, or a SdlGamepadError. It is there after the next sdl_gamepad_update
+[global, bind = typed_gml]
+function sdl_gamepad_virtual_create([type_hint = `SdlGamepadVirtualOptions?`] options : gmval) : real;
+
+[global, bind = typed_gml]
+function sdl_gamepad_virtual_destroy(pad : real) : int32;
+
+// What these set is read with the next sdl_gamepad_update
+[global, bind = typed_gml]
+function sdl_gamepad_virtual_button(pad : real, button : int32, down : bool) : int32;
+
+[global, bind = typed_gml]
+function sdl_gamepad_virtual_axis(pad : real, axis : int32, value : real) : int32;
+
+[global, bind = typed_gml]
+function sdl_gamepad_virtual_touch(pad : real, finger : int32, down : bool, x : real, y : real) : int32;
+
+// One reading of the sensors, `seconds` after the one before: degrees per second and metres per second squared
+[global, bind = typed_gml]
+function sdl_gamepad_virtual_motion(pad : real, seconds : real, gyro_x : real, gyro_y : real, gyro_z : real, accel_x : real, accel_y : real, accel_z : real) : int32;
+
+// For `unmapped` ones: kind 0 = axis (-1 to 1), 1 = button (0 or 1), 2 = hat (1 up, 2 right, 4 down, 8 left)
+[global, bind = typed_gml]
+function sdl_gamepad_virtual_raw(pad : real, kind : int32, index : int32, value : real) : int32;
+
+[global, bind = typed_gml, type_hint = `SdlGamepadVirtualOutput?`]
+function sdl_gamepad_virtual_get_output(pad : real) : gmval;

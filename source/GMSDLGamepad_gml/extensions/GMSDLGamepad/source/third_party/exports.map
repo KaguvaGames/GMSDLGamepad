@@ -1,0 +1,4 @@
+{
+  global: __EXT_NATIVE__*; GMExtensionInitialise; YYExtensionInitialise;
+  local: *;
+};

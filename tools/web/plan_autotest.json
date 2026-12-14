@@ -1,0 +1,23 @@
+{
+  "timeout": 900000,
+  "pre": [{"before": "fake_pads.js"}],
+  "steps": [
+    {"until": "browser part", "timeout": 600000},
+    {"eval": "fakePads('all')"},
+    {"until": "browser unplug", "timeout": 60000},
+    {"eval": "fakePads('unplug')"},
+    {"until": "browser away", "timeout": 60000},
+    {"eval": "fakePads('none')"},
+    {"until": "shot tests ", "timeout": 120000},
+    {"shot": "tests"},
+    {"until": "shot controllers ", "timeout": 120000},
+    {"shot": "controllers"},
+    {"until": "shot aiming ", "timeout": 120000},
+    {"shot": "aiming"},
+    {"until": "shot triggers ", "timeout": 120000},
+    {"shot": "triggers"},
+    {"until": "shot remap ", "timeout": 120000},
+    {"shot": "remap"},
+    {"until": "RESULT=", "timeout": 60000}
+  ]
+}

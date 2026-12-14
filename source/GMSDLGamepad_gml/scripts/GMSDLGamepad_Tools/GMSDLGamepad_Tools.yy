@@ -1,0 +1,10 @@
+{
+  "$GMScript":"v1",
+  "%Name":"GMSDLGamepad_Tools",
+  "isCompatibility":false,
+  "isDnD":false,
+  "name":"GMSDLGamepad_Tools",
+  "parent":{"name":"GMSDLGamepad","path":"folders/GMSDLGamepad.yy",},
+  "resourceType":"GMScript",
+  "resourceVersion":"2.0",
+}

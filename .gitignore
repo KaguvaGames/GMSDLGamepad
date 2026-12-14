@@ -1,0 +1,10 @@
+# build trees
+**/source/out/
+**/source/build/
+output/
+# binaries built by CMake into the extension folder
+source/GMSDLGamepad_gml/extensions/GMSDLGamepad/*.pdb
+source/GMSDLGamepad_gml/extensions/GMSDLGamepad/*.lib
+source/GMSDLGamepad_gml/extensions/GMSDLGamepad/*.exp
+.DS_Store
+_work/
