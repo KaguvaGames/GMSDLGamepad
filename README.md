@@ -271,6 +271,11 @@ Autotest: start the demo with `GMSDLGAMEPAD_AUTOTEST=1` in its environment, or `
 `gmsdlgamepad_autotest_log.txt` and pictures of all pages into the save folder and ends. `tools/linux/run_virtual.sh` runs it on Linux
 with a DualSense or a wheel that the system takes for real ones.
 
+## Support
+
+GMSDLGamepad is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
+
 ## Licence
 
 GMSDLGamepad: free to use, also in games you sell. Your game's credits must say "Uses GMSDLGamepad by Kaguva Games". See [LICENSE](LICENSE). SDL: zlib, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The bytes of the DualSense's trigger
