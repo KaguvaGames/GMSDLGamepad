@@ -435,7 +435,7 @@ function DemoTriggers() constructor
         ["Engine", "shakes more the further it goes", [1, 1, 2, 2, 3, 4, 5, 6, 7, 8], 30, function(_p, _s) { return sdl_gamepad_trigger_positions_vibration(_p, _s, [1, 1, 2, 2, 3, 4, 5, 6, 7, 8], 30); }]
     ];
 
-    static choose = function(_pad, _i)
+    static pick_trigger = function(_pad, _i)
     {
         at = _i;
         if (_pad == 0) return;
@@ -448,9 +448,9 @@ function DemoTriggers() constructor
     {
         if (_pad == 0) return;
         var _n = array_length(list);
-        if (sdl_gamepad_button_pressed(_pad, SdlGamepadButton.DpadDown)) choose(_pad, (at + 1) mod _n);
-        if (sdl_gamepad_button_pressed(_pad, SdlGamepadButton.DpadUp)) choose(_pad, (at + _n - 1) mod _n);
-        if (applied[0] != _pad && result == "") choose(_pad, at);
+        if (sdl_gamepad_button_pressed(_pad, SdlGamepadButton.DpadDown)) pick_trigger(_pad, (at + 1) mod _n);
+        if (sdl_gamepad_button_pressed(_pad, SdlGamepadButton.DpadUp)) pick_trigger(_pad, (at + _n - 1) mod _n);
+        if (applied[0] != _pad && result == "") pick_trigger(_pad, at);
     };
     static clean = function(_pad) { if (_pad != 0 && sdl_gamepad_can(_pad, SdlGamepadCapability.TriggerEffects)) sdl_gamepad_trigger_off(_pad, SdlGamepadSide.Both); };
 
@@ -463,7 +463,7 @@ function DemoTriggers() constructor
             demo_box(24, _y, 360, 58, _i == at ? #2f4a66 : DEMO_PANEL);
             demo_text(40, _y + 8, list[_i][0], _i == at ? DEMO_HOT : DEMO_TEXT);
             demo_text(40, _y + 30, list[_i][1], DEMO_SOFT);
-            if (mouse_check_button_pressed(mb_left) && point_in_rectangle(device_mouse_x_to_gui(0), device_mouse_y_to_gui(0), 24, _y, 384, _y + 58)) choose(_pad, _i);
+            if (mouse_check_button_pressed(mb_left) && point_in_rectangle(device_mouse_x_to_gui(0), device_mouse_y_to_gui(0), 24, _y, 384, _y + 58)) pick_trigger(_pad, _i);
         }
         demo_text(24, 576, "D-pad up and down, or click", DEMO_SOFT);
         if (result != "") demo_text(24, 604, result, DEMO_HOT);
