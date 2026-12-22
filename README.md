@@ -244,7 +244,9 @@ On 2026-12-12, with runtime 2024.14.4.268. **No real controller has been connect
 | | 2,100 / 0 and 2,101 / 0 | plus a DualSense on USB and on Bluetooth, made with uhid: the kernel and SDL's PS5 driver take it for a real one. Rumble, lights, trigger effects, gyro, touchpad |
 | | 2,130 / 0 | plus a force feedback wheel, made with uinput |
 | Android 15 emulator, arm64 | 2,072 / 0 | virtual controllers; the demo's pages were not looked at. 32-bit ARM and x86_64 are built, not run |
-| iOS 27 simulator, arm64 | 2,067 / 0 | virtual controllers. The app for real iPhones builds, with iOS 15.0 as the oldest system; not run |
+| iOS 27 simulator, arm64 | 2,067 / 0 | virtual controllers |
+| iPhone 13 (real phone) | 2,072 / 0 | virtual controllers, 2026-12-22; no real controller connected |
+| Pixel 9, Android 17 (real phone) | 2,072 / 0 | virtual controllers, 2026-12-22; no real controller connected, the demo's pages were not looked at |
 | HTML5, Edge | 2,095 / 0 | virtual controllers, and a stand-in for the browser's Gamepad API with a known and an unknown controller. Chrome, Firefox and Safari were not tried |
 
 One check runs once per frame, so the totals differ a little from run to run. Not tested either: YYC builds, Steam Input, GameMaker's
