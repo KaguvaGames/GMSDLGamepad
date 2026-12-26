@@ -8,6 +8,20 @@ window, no video, no sound); it knows a few hundred models by itself.
 GameMaker 2024.14, extgen. Windows x64, macOS (Apple silicon and Intel), Linux x64, Android 6 and later (arm64-v8a, armeabi-v7a,
 x86_64), iOS 15 and later, HTML5.
 
+## When to use it
+
+**A good choice for:**
+
+- Gyro aiming, DualSense trigger effects, lights, touchpads and battery level of modern controllers.
+- Games with several players: each keeps their place when a controller is unplugged, and Joy-Cons work as pairs or alone.
+- Force feedback wheels on Windows, Mac and Linux.
+
+**Better with something else:**
+
+- Only buttons and sticks: GameMaker's own gamepad functions do that on every platform with no extension.
+- Games that already use gamepad functions or an input library: don't read the same controllers with both.
+- A release without your own tests: we used virtual controllers only, and no real one has been connected yet.
+
 ## When you need it
 
 GameMaker's own `gamepad_*` functions do buttons, sticks, hats, mappings and connection events on every platform. For a game that
