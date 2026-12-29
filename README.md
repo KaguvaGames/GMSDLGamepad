@@ -289,11 +289,11 @@ with a DualSense or a wheel that the system takes for real ones.
 
 ## Support
 
-GMSDLGamepad is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+GMSDLGamepad is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva
 on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
 
 ## Licence
 
-GMSDLGamepad: free to use, also in games you sell. Your game's credits must say "Uses GMSDLGamepad by Kaguva Games". See [LICENSE](LICENSE). SDL: zlib, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The bytes of the DualSense's trigger
+GMSDLGamepad: free to use, also in games you sell. Your game's credits must say "Uses GMSDLGamepad by Kaguva". See [LICENSE](LICENSE). SDL: zlib, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The bytes of the DualSense's trigger
 effects follow the community's public descriptions of them; Sony has not published any. PlayStation, DualSense, Xbox, Nintendo Switch, Joy-Con
 and Steam are trademarks of their owners, who have nothing to do with this project.
